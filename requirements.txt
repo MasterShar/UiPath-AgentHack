@@ -1,0 +1,6 @@
+# UiPath Automation Cloud — official Python SDK (Option A)
+# Pinned to the 2.10.x line this example was verified against.
+uipath>=2.10,<3
+
+# Optional: load UIPATH_* variables from a local .env file when running examples.
+python-dotenv>=1.0
