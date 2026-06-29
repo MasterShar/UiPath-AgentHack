@@ -1,6 +1,15 @@
-# UiPath Automation Cloud — official Python SDK (Option A)
-# Pinned to the 2.10.x line this example was verified against.
+# ---- UiPath Automation Cloud — official Python SDK (Option A) ----
+# Pinned to the 2.10.x line the examples were verified against.
 uipath>=2.10,<3
 
 # Optional: load UIPATH_* variables from a local .env file when running examples.
 python-dotenv>=1.0
+
+# ---- Trivia study app (FastAPI web service) ----
+fastapi>=0.110
+uvicorn[standard]>=0.27
+pydantic>=2.6
+
+# ---- Tests ----
+pytest>=8.0
+httpx>=0.27          # required by fastapi.testclient

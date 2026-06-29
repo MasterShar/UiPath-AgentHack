@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Trivia Study App</title>
+  <style>
+    :root { --bg:#0f1221; --card:#1b1f3a; --accent:#6c7bff; --ok:#36d399; --bad:#f87272; --muted:#9aa0c3; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+           background: var(--bg); color:#eef0ff; }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; }
+    h1 { font-size: 1.5rem; margin: 8px 0 2px; }
+    .sub { color: var(--muted); margin: 0 0 20px; font-size: .9rem; }
+    .card { background: var(--card); border-radius: 14px; padding: 20px; margin-bottom:16px;
+            box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+    label { display:block; font-size:.8rem; color:var(--muted); margin:10px 0 4px; }
+    input, select { width:100%; padding:10px 12px; border-radius:8px; border:1px solid #2c315a;
+                    background:#11142b; color:#eef0ff; font-size:.95rem; }
+    .row { display:flex; gap:12px; } .row > * { flex:1; }
+    button { cursor:pointer; border:none; border-radius:9px; padding:11px 16px; font-size:.95rem;
+             font-weight:600; background:var(--accent); color:white; margin-top:16px; width:100%; }
+    button.secondary { background:#2c315a; }
+    button:disabled { opacity:.5; cursor:default; }
+    .choice { display:block; width:100%; text-align:left; background:#11142b; border:1px solid #2c315a;
+              padding:12px 14px; border-radius:9px; margin:8px 0; color:#eef0ff; cursor:pointer; font-weight:500; }
+    .choice:hover { border-color: var(--accent); }
+    .choice.correct { border-color:var(--ok); background: rgba(54,211,153,.12); }
+    .choice.wrong   { border-color:var(--bad); background: rgba(248,114,114,.12); }
+    .pill { display:inline-block; font-size:.72rem; padding:3px 9px; border-radius:999px;
+            background:#2c315a; color:var(--muted); margin-left:6px; }
+    .pill.green { background: rgba(54,211,153,.18); color: var(--ok); }
+    .expl { color:var(--muted); font-size:.88rem; margin-top:10px; }
+    .progress { color:var(--muted); font-size:.82rem; margin-bottom:6px; }
+    .err { color: var(--bad); font-size:.85rem; margin-top:8px; }
+    .stats li { color:var(--muted); font-size:.85rem; margin:4px 0; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>🧠 Trivia Study App</h1>
+    <p class="sub">LLM-generated, grounded on your notes via UiPath Context Grounding.</p>
+
+    <div class="card" id="setup">
+      <label>Topic</label>
+      <input id="topic" placeholder="e.g. UiPath Orchestrator basics" value="UiPath Orchestrator basics" />
+      <div class="row">
+        <div>
+          <label>Questions</label>
+          <input id="num" type="number" min="1" max="20" value="5" />
+        </div>
+        <div>
+          <label>Difficulty</label>
+          <select id="difficulty">
+            <option>easy</option><option selected>medium</option><option>hard</option>
+          </select>
+        </div>
+      </div>
+      <label>Context Grounding index (optional — leave blank for none)</label>
+      <input id="index" placeholder="my-knowledge-index" />
+      <button id="start">Start quiz</button>
+      <div class="err" id="setupErr"></div>
+    </div>
+
+    <div class="card" id="quizCard" style="display:none">
+      <div class="progress" id="progress"></div>
+      <div id="qprompt" style="font-weight:600; font-size:1.05rem; margin-bottom:12px"></div>
+      <div id="choices"></div>
+      <div class="expl" id="expl"></div>
+      <button id="next" style="display:none">Next →</button>
+    </div>
+
+    <div class="card" id="doneCard" style="display:none">
+      <h1 id="finalScore"></h1>
+      <button class="secondary" id="restart">New quiz</button>
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong>Due for review</strong>
+        <button class="secondary" style="width:auto;margin:0;padding:6px 12px" id="refreshStats">Refresh</button>
+      </div>
+      <ul class="stats" id="statsList"><li>No reviews yet.</li></ul>
+    </div>
+  </div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let quiz = null, idx = 0;
+
+async function api(path, opts) {
+  const res = await fetch(path, { headers: {'Content-Type':'application/json'}, ...opts });
+  if (!res.ok) { const e = await res.json().catch(()=>({detail:res.statusText})); throw new Error(e.detail || 'Error'); }
+  return res.json();
+}
+
+$('start').onclick = async () => {
+  $('setupErr').textContent = '';
+  $('start').disabled = true;
+  try {
+    const body = {
+      topic: $('topic').value.trim(),
+      num_questions: parseInt($('num').value || '5', 10),
+      difficulty: $('difficulty').value,
+      index_name: $('index').value.trim() || null,
+    };
+    quiz = await api('/api/quiz', { method:'POST', body: JSON.stringify(body) });
+    idx = 0;
+    $('setup').style.display = 'none';
+    $('doneCard').style.display = 'none';
+    $('quizCard').style.display = 'block';
+    renderQuestion();
+  } catch (e) { $('setupErr').textContent = e.message; }
+  finally { $('start').disabled = false; }
+};
+
+function renderQuestion() {
+  const q = quiz.questions[idx];
+  const grounded = quiz.grounded ? '<span class="pill green">grounded</span>' : '';
+  $('progress').innerHTML = `Question ${idx+1} of ${quiz.num_questions} ${grounded}`;
+  $('qprompt').textContent = q.prompt;
+  $('expl').textContent = '';
+  $('next').style.display = 'none';
+  const box = $('choices'); box.innerHTML = '';
+  q.choices.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.className = 'choice'; b.textContent = c;
+    b.onclick = () => submit(q, i, box);
+    box.appendChild(b);
+  });
+}
+
+async function submit(q, choice, box) {
+  [...box.children].forEach(b => b.disabled = true);
+  try {
+    const r = await api(`/api/quiz/${quiz.id}/answer`, {
+      method:'POST', body: JSON.stringify({ question_id: q.id, choice_index: choice }),
+    });
+    box.children[r.correct_index].classList.add('correct');
+    if (!r.correct) box.children[choice].classList.add('wrong');
+    $('expl').textContent = r.explanation || '';
+    $('progress').innerHTML += `  ·  Score ${r.score}`;
+    if (r.completed) {
+      $('finalScore').textContent = `Done! Final score: ${r.score}`;
+      setTimeout(() => { $('quizCard').style.display='none'; $('doneCard').style.display='block'; loadStats(); }, 900);
+    } else {
+      $('next').style.display = 'block';
+      $('next').onclick = () => { idx++; renderQuestion(); };
+    }
+  } catch (e) { $('expl').textContent = e.message; }
+}
+
+$('restart').onclick = () => { $('doneCard').style.display='none'; $('setup').style.display='block'; };
+$('refreshStats').onclick = loadStats;
+
+async function loadStats() {
+  try {
+    const s = await api('/api/stats');
+    const ul = $('statsList');
+    if (!s.due_cards.length) { ul.innerHTML = `<li>${s.total_tracked} tracked · none due right now.</li>`; return; }
+    ul.innerHTML = s.due_cards.map(c =>
+      `<li>• <strong>${c.topic}</strong> — ${c.prompt.slice(0,70)} <span class="pill">x${c.repetitions}</span></li>`
+    ).join('');
+  } catch (e) { /* ignore */ }
+}
+loadStats();
+</script>
+</body>
+</html>

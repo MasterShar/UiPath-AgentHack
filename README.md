@@ -56,3 +56,38 @@ each guarded so one missing resource never crashes the run.
 > may need to add that host to your network egress allowlist.
 
 Verified against `uipath==2.10.x`.
+
+## Option B — Trivia Study App (FastAPI web service)
+
+A small web app that turns a topic — optionally **grounded on your own study
+material** via UiPath Context Grounding — into an adaptive multiple-choice quiz.
+Questions are generated through the UiPath **LLM Gateway** (no separate model API
+key), and a spaced-repetition scheduler tracks which questions are due for review.
+
+Full design write-up: **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
+
+```bash
+pip install -r requirements.txt
+uvicorn app.main:app --reload      # open http://127.0.0.1:8000
+```
+
+- With `UIPATH_URL` + `UIPATH_ACCESS_TOKEN` set, questions are LLM-generated and
+  (if you pass a Context Grounding index) grounded on your notes.
+- **No credentials? It still runs.** The app degrades to a deterministic sample
+  question bank, so the UI and the full test-suite work offline.
+
+API surface:
+
+| Method & path                | Purpose                                  |
+| ---------------------------- | ---------------------------------------- |
+| `POST /api/quiz`             | Generate a quiz `{topic, num_questions, difficulty, index_name?}` |
+| `POST /api/quiz/{id}/answer` | Submit an answer, get grading + next question |
+| `GET  /api/quiz/{id}`        | Fetch a quiz (answers hidden)            |
+| `GET  /api/stats`            | Spaced-repetition cards due for review    |
+| `GET  /api/health`           | Gateway connection status                |
+
+Run the tests (offline, no creds needed):
+
+```bash
+pytest
+```
